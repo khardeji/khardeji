@@ -1,9 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import {
   AlertCircle,
-  Eye,
   Gavel,
   HandCoins,
   Minus,
@@ -15,7 +14,7 @@ import {
   Trophy,
   Users,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,19 +25,20 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Countdown } from "./Countdown";
-import { AccountRequiredDialog, ConfirmActionDialog, ContactSellerDialog, useBuyFlow } from "./ActionDialogs";
+import { AccountRequiredDialog, ConfirmActionDialog, OrderConfirmedDialog, useBuyFlow } from "./ActionDialogs";
 import type { Listing } from "@/data/catalog";
 import { useAuth } from "@/hooks/use-auth";
 import { useI18n } from "@/hooks/use-i18n";
-import { minimumNextBid, participantCount, validateBid, type AuctionState } from "@/lib/auction";
+import { validateBid, type AuctionState } from "@/lib/auction";
 import { auctionEndsAt } from "@/lib/demo-clock";
 import { getNegotiationRule, validateNegotiationOffer } from "@/lib/negotiation";
 import { clampQuantity, quantityTotal, UNIT_LABEL } from "@/lib/quantity";
+import { refreshListingViews } from "@/lib/invalidate";
 import { repostMyListing, setMyListingStock } from "@/lib/listings.functions";
 import {
   getListingBidders,
   placeAuctionBid,
-  submitNegotiationOffer,
+  submitOffer,
   submitQuantityRequest,
 } from "@/lib/marketplace.functions";
 
@@ -48,7 +48,7 @@ const field =
 function OwnerStockEditor({ listing }: { listing: Listing }) {
   const { t, num } = useI18n();
   const qc = useQueryClient();
-  const router = useRouter();
+  const navigate = useNavigate();
   const saveStock = useServerFn(setMyListingStock);
   const repost = useServerFn(repostMyListing);
   const uObj = UNIT_LABEL[listing.unit as keyof typeof UNIT_LABEL] || UNIT_LABEL.piece;
@@ -70,9 +70,10 @@ function OwnerStockEditor({ listing }: { listing: Listing }) {
           ? t({ ar: "الكمية صفر. الإعلان ما عادش يبان.", fr: "Quantité à zéro. L'annonce n'est plus en ligne.", en: "Quantity is zero. The listing is no longer public." })
           : t({ ar: "تم تحديث الكمية المتوفرة.", fr: "Quantité disponible mise à jour.", en: "Available quantity updated." }),
       );
-      await qc.invalidateQueries({ queryKey: ["catalog"] });
-      await qc.invalidateQueries({ queryKey: ["me", "listings"] });
-      await router.invalidate();
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["catalog"] }),
+        qc.invalidateQueries({ queryKey: ["me", "listings"] }),
+      ]);
     } catch {
       toast.error(t({ ar: "تعذر تحديث الكمية", fr: "Impossible de mettre à jour la quantité", en: "Could not update the quantity" }));
     } finally {
@@ -93,12 +94,9 @@ function OwnerStockEditor({ listing }: { listing: Listing }) {
         fr: "Annonce republiée : elle compte comme une nouvelle annonce sur votre compte.",
         en: "Listing reposted. It counts as a new post on your account.",
       }));
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ["me", "listings"] }),
-        qc.invalidateQueries({ queryKey: ["me", "offers"] }),
-        qc.invalidateQueries({ queryKey: ["me", "qty_requests"] }),
-        qc.invalidateQueries({ queryKey: ["me", "purchases"] }),
-      ]);
+      await refreshListingViews(qc);
+      // The original is now hidden and the repost awaits review, so neither has a public page.
+      void navigate({ to: "/mes-annonces" });
     } catch {
       toast.error(t({ ar: "تعذر إعادة النشر", fr: "Republication impossible", en: "Could not repost" }));
     } finally {
@@ -252,7 +250,6 @@ export function FixedPricePanel({ listing }: { listing: Listing }) {
   const short = t(uObj.short);
   const [qty, setQty] = useState(() => clampQuantity(listing.unit === "kg" ? 25 : 1, listing.stock, step));
   const [delivery, setDelivery] = useState("");
-  const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const total = quantityTotal(listing.price, qty);
@@ -267,13 +264,15 @@ export function FixedPricePanel({ listing }: { listing: Listing }) {
           listingId: listing.id,
           quantity: qty,
           deliveryLocation: delivery,
-          notes,
         },
       });
 
       if (res.ok) {
         toast.success(t({ ar: "تم إرسال طلب الكمية للبائع!", fr: "Demande de quantité envoyée au vendeur !", en: "Quantity request sent to seller!" }));
-        await qc.invalidateQueries({ queryKey: ["me", "qty_requests"] });
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ["me", "qty_requests"] }),
+          qc.invalidateQueries({ queryKey: ["me", "purchases"] }),
+        ]);
         flow.setStep("done");
       } else {
         toast.error(res.message || t({ ar: "فشلت العملية", fr: "Une erreur est survenue", en: "Request failed" }));
@@ -347,7 +346,7 @@ export function FixedPricePanel({ listing }: { listing: Listing }) {
         onConfirm={handleConfirm}
         submitting={submitting}
       />
-      <ContactSellerDialog
+      <OrderConfirmedDialog
         open={flow.step === "done"}
         onClose={flow.close}
         title={{ ar: "تم إرسال الطلب", fr: "Demande enregistrée", en: "Request sent" }}
@@ -374,12 +373,11 @@ export function OfferPanel({ listing }: { listing: Listing }) {
   const rule = getNegotiationRule(listing.price);
   const [qty, setQty] = useState(() => clampQuantity(listing.unit === "kg" ? 50 : 1, listing.stock, step));
   const [offer, setOffer] = useState(String(rule.maxAcceptableOffer > 0 ? rule.maxAcceptableOffer : listing.price * 0.9));
-  const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const offerNum = Number(offer) || 0;
   const flow = useBuyFlow();
-  const sendOffer = useServerFn(submitNegotiationOffer);
+  const sendOffer = useServerFn(submitOffer);
 
   const validation = validateNegotiationOffer(listing.price, offerNum);
 
@@ -390,8 +388,7 @@ export function OfferPanel({ listing }: { listing: Listing }) {
       return;
     }
     if (!validation.ok) {
-      const msg = validation.message ? t(validation.message) : "Offre invalide.";
-      toast.error(msg);
+      toast.error(t(validation.message ?? { ar: "العرض غير صالح.", fr: "Offre invalide.", en: "Invalid offer." }));
       return;
     }
     flow.start();
@@ -405,13 +402,15 @@ export function OfferPanel({ listing }: { listing: Listing }) {
           listingId: listing.id,
           offeredPrice: offerNum,
           quantity: qty,
-          notes,
         },
       });
 
       if (res.ok) {
         toast.success(t({ ar: "تم إرسال عرضك للبائع بنجاح!", fr: "Votre offre a été transmise au vendeur !", en: "Your offer was sent to the seller!" }));
-        await qc.invalidateQueries({ queryKey: ["me", "offers"] });
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ["me", "offers"] }),
+          qc.invalidateQueries({ queryKey: ["me", "purchases"] }),
+        ]);
         flow.setStep("done");
       } else {
         toast.error(res.message || t({ ar: "فشلت العملية", fr: "Une erreur est survenue", en: "Offer submission failed" }));
@@ -509,7 +508,7 @@ export function OfferPanel({ listing }: { listing: Listing }) {
         onConfirm={handleConfirmOffer}
         submitting={submitting}
       />
-      <ContactSellerDialog
+      <OrderConfirmedDialog
         open={flow.step === "done"}
         onClose={flow.close}
         title={{ ar: "تم تسجيل العرض", fr: "Offre enregistrée", en: "Offer recorded" }}
@@ -522,6 +521,14 @@ export function OfferPanel({ listing }: { listing: Listing }) {
 // --------------------------------------------------------------------------
 // 3. AUCTION PANEL WITH VISIBLE BIDDING & SELLER ACCESS
 // --------------------------------------------------------------------------
+interface SellerBidder {
+  bidder: string;
+  bidderName?: string | undefined;
+  bidderPhone?: string | undefined;
+  amount: number;
+  minutesAgo: number;
+}
+
 export function AuctionPanel({ listing }: { listing: Listing }) {
   const a = listing.auction!;
   const { t, dt } = useI18n();
@@ -529,9 +536,12 @@ export function AuctionPanel({ listing }: { listing: Listing }) {
   const qc = useQueryClient();
   const isOwner = !!user && !!listing.ownerId && user.id === listing.ownerId;
 
-  const [bids, setBids] = useState(a.bids.map((b) => ({ ...b })));
+  // Our own bid shows immediately; the next listing refetch (realtime or invalidation) replaces it.
+  const [ownBids, setOwnBids] = useState<typeof a.bids | null>(null);
+  useEffect(() => setOwnBids(null), [a.bids]);
+  const bids = ownBids ?? a.bids;
   const [biddersModalOpen, setBiddersModalOpen] = useState(false);
-  const [sellerBidders, setSellerBidders] = useState<any[]>([]);
+  const [sellerBidders, setSellerBidders] = useState<SellerBidder[]>([]);
   const [loadingBidders, setLoadingBidders] = useState(false);
 
   const fetchBidders = useServerFn(getListingBidders);
@@ -586,7 +596,7 @@ export function AuctionPanel({ listing }: { listing: Listing }) {
     try {
       const res = await sendBid({ data: { listingId: listing.id, amount: bidVal } });
       if (res.ok) {
-        setBids(res.bids);
+        setOwnBids(res.bids);
         setAmount(String(bidVal + a.increment));
         toast.success(`${t({ ar: "تسجّل عرضك:", fr: "Enchère enregistrée :", en: "Bid placed:" })} ${dt(bidVal)}`, {
           description: t({ ar: "إنت توّا صاحب أعلى عرض.", fr: "Vous êtes le meilleur enchérisseur.", en: "You are the highest bidder." }),
@@ -607,7 +617,7 @@ export function AuctionPanel({ listing }: { listing: Listing }) {
       const data = await fetchBidders({ data: { listingId: listing.id } });
       setSellerBidders(data);
     } catch {
-      toast.error("Impossible de charger les détails des enchérisseurs.");
+      toast.error(t({ ar: "تعذّر تحميل معلومات المزايدين.", fr: "Impossible de charger les détails des enchérisseurs.", en: "Could not load bidder details." }));
     } finally {
       setLoadingBidders(false);
     }
@@ -749,16 +759,20 @@ export function AuctionPanel({ listing }: { listing: Listing }) {
 
           <div className="max-h-96 space-y-3 overflow-y-auto py-2">
             {loadingBidders ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">Chargement...</p>
+              <p className="py-8 text-center text-sm text-muted-foreground">{t({ ar: "جاري التحميل...", fr: "Chargement...", en: "Loading..." })}</p>
             ) : sellerBidders.length === 0 ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">Aucun enchérisseur trouvé.</p>
+              <p className="py-8 text-center text-sm text-muted-foreground">{t({ ar: "ما فمّاش مزايدين.", fr: "Aucun enchérisseur trouvé.", en: "No bidders found." })}</p>
             ) : (
               sellerBidders.map((b, idx) => (
                 <div key={idx} className="flex items-center justify-between rounded-lg border border-border p-3 text-sm">
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold text-foreground">{b.bidderName || `Participant ${b.bidder}`}</span>
-                      {idx === 0 && <span className="rounded bg-brass/20 px-1.5 py-0.5 text-[0.65rem] font-bold text-brass">MEILLEURE OFFRE</span>}
+                      <span className="font-semibold text-foreground">{b.bidderName || bidderName(b.bidder)}</span>
+                      {idx === 0 && (
+                        <span className="rounded bg-brass/20 px-1.5 py-0.5 text-[0.65rem] font-bold uppercase text-brass">
+                          {t({ ar: "أحسن عرض", fr: "Meilleure offre", en: "Best offer" })}
+                        </span>
+                      )}
                     </div>
                     {b.bidderPhone && (
                       <p className="mt-1 flex items-center gap-1.5 text-xs text-rust">

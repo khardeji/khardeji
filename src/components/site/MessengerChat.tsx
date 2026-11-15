@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { Check, CheckCheck, Loader2, Mail, MessageCircle, MessageSquare, Phone, Send, Trash2, User } from "lucide-react";
+import { CheckCheck, Loader2, Mail, MessageCircle, MessageSquare, Phone, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Confirm } from "@/components/admin/shared";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -33,7 +33,7 @@ export function MessengerChat({
   messages: MessageItem[];
   onReplySent: () => void;
 }) {
-  const { t, date, dir, locale } = useI18n();
+  const { t, date, locale } = useI18n();
   const setRead = useServerFn(markMessageRead);
   const sendReply = useServerFn(replyToConversation);
   const removeConversation = useServerFn(deleteConversation);
@@ -248,7 +248,11 @@ export function MessengerChat({
   const waPhone = cleanPhone.startsWith("216") ? cleanPhone : `216${cleanPhone}`;
   const whatsappUrl = cleanPhone
     ? `https://wa.me/${waPhone}?text=${encodeURIComponent(
-        `Bonjour, concernant votre message sur l'annonce Khardeji « ${activeConv?.listingTitle || ""} » :`
+        t({
+          ar: `السلام، بخصوص رسالتك على إعلان خردجي « ${activeConv?.listingTitle || ""} »:`,
+          fr: `Bonjour, concernant votre message sur l'annonce Khardeji « ${activeConv?.listingTitle || ""} » :`,
+          en: `Hello, about your message on the Khardeji listing "${activeConv?.listingTitle || ""}":`,
+        }),
       )}`
     : null;
 
@@ -318,7 +322,7 @@ export function MessengerChat({
                   )}
                   <p className="text-xs text-muted-foreground truncate mt-1">
                     {c.lastMessage.isMine ? (
-                      <span className="text-foreground/80 font-medium">Vous : </span>
+                      <span className="text-foreground/80 font-medium">{t({ ar: "إنت: ", fr: "Vous : ", en: "You: " })}</span>
                     ) : null}
                     {displayMessageContent(c.lastMessage.content, locale)}
                   </p>

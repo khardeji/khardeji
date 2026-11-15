@@ -1,8 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database } from "@/integrations/supabase/types";
+import { addonTable, insertMessage } from "./supabase-addons";
 import { type ActiveBoost, type BoostType, BOOST_DURATIONS } from "@/data/catalog";
 import type { Msg } from "./i18n";
 
@@ -314,30 +315,19 @@ export const sendMessageToSeller = createServerFn({ method: "POST" })
     if (isAdmin) {
       senderName = "Administrateur" + (userProfile?.full_name ? ` (${userProfile.full_name})` : "");
     } else if (!senderName || senderName === "Visiteur") {
-      senderName = userProfile?.full_name || (userProfile?.email ? userProfile.email.split("@")[0] : (userId ? "Membre" : "Visiteur"));
+      senderName = userProfile?.full_name || userProfile?.email?.split("@")[0] || (userId ? "Membre" : "Visiteur");
     }
-    const senderPhone = data.phone || userProfile?.phone || "";
-    const senderEmail = data.email || userProfile?.email || "";
 
-    const payload: any = {
+    const { error } = await insertMessage(sb, {
       listing_id: data.listingId,
       sender_id: userId,
       recipient_id: listing.owner_id,
       sender_name: senderName,
-      sender_phone: senderPhone,
-      sender_email: senderEmail,
+      sender_phone: data.phone || userProfile?.phone || "",
+      sender_email: data.email || userProfile?.email || "",
       content: data.content,
       is_read: false,
-    };
-
-    let { error } = await sb.from("messages").insert(payload);
-
-    // Fallback if sender_name column does not exist yet in database
-    if (error && (error.message?.includes("sender_name") || error.code === "42703" || error.code === "PGRST204")) {
-      delete payload.sender_name;
-      const retry = await sb.from("messages").insert(payload);
-      error = retry.error;
-    }
+    });
 
     if (!error) return { ok: true };
     if (missingRelation(error.code)) return { ok: false, error: "not_ready" };
@@ -375,7 +365,7 @@ export const replyToConversation = createServerFn({ method: "POST" })
 
     const targetRecipient = data.recipientId && data.recipientId !== userId ? data.recipientId : userId;
 
-    const replyPayload: any = {
+    const { error } = await insertMessage(supabase, {
       listing_id: data.listingId || null,
       sender_id: userId,
       recipient_id: targetRecipient,
@@ -384,15 +374,7 @@ export const replyToConversation = createServerFn({ method: "POST" })
       sender_email: data.recipientEmail || profile?.email || "",
       content: data.content,
       is_read: false,
-    };
-
-    let { error } = await supabase.from("messages").insert(replyPayload);
-
-    if (error && (error.message?.includes("sender_name") || error.code === "42703" || error.code === "PGRST204")) {
-      delete replyPayload.sender_name;
-      const retry = await supabase.from("messages").insert(replyPayload);
-      error = retry.error;
-    }
+    });
 
     if (error) {
       console.error("replyToConversation error:", error.message);
@@ -415,13 +397,12 @@ function isPurchaseRecord(content: string | null | undefined): boolean {
 }
 
 async function hiddenMessageIds(
-  supabase: { from: (table: string) => any },
+  supabase: SupabaseClient<Database>,
   userId: string,
   messageIds: string[],
 ): Promise<Set<string>> {
   if (!messageIds.length) return new Set();
-  const { data, error } = await supabase
-    .from("message_hidden")
+  const { data, error } = await addonTable(supabase, "message_hidden")
     .select("message_id")
     .eq("user_id", userId)
     .in("message_id", messageIds);
@@ -458,7 +439,7 @@ export const deleteConversation = createServerFn({ method: "POST" })
     const purchaseIds = new Set(mine.filter((m) => isPurchaseRecord(m.content)).map((m) => m.id));
     const chatIds = mine.filter((m) => !purchaseIds.has(m.id)).map((m) => m.id);
 
-    const { error: hideError } = await supabase.from("message_hidden").upsert(
+    const { error: hideError } = await addonTable(supabase, "message_hidden").upsert(
       mine.map((m) => ({ user_id: userId, message_id: m.id })),
       { onConflict: "user_id,message_id" },
     );

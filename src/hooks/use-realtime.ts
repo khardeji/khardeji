@@ -1,7 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
+import { listingQuery } from "@/lib/catalog-queries";
 
 /** Synchronize the current session access token to Supabase Realtime WebSocket */
 async function syncRealtimeAuth() {
@@ -172,7 +173,7 @@ export function useRealtimeNotifications(onUpdate?: () => void) {
 /**
  * Hook to listen for all realtime events relevant to the Member Dashboard:
  * messages, offers, quantity requests, token pack / subscription approvals, token balance.
- * Includes both instant WebSocket subscriptions and an ultra-fast resilient polling sync.
+ * Instant WebSocket subscriptions plus a slow polling fallback.
  */
 export function useRealtimeDashboard() {
   const qc = useQueryClient();
@@ -248,12 +249,12 @@ export function useRealtimeDashboard() {
       )
       .subscribe();
 
-    // Secondary resilient sync: polls every 3.5 seconds when active
+    // Fallback in case the realtime socket drops: refresh every 30s while the tab is visible.
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") {
         invalidateAllDashboard();
       }
-    }, 3500);
+    }, 30_000);
 
     return () => {
       clearInterval(interval);
@@ -271,24 +272,12 @@ export function useRealtimeListing(listingId: string) {
   useEffect(() => {
     if (typeof window === "undefined" || !supabase || !listingId) return;
 
+    const refresh = () => void qc.invalidateQueries({ queryKey: listingQuery(listingId).queryKey });
     const channelName = `rt-listing-${listingId}-${Math.random().toString(36).slice(2, 7)}`;
     const channel = supabase
       .channel(channelName)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "bids", filter: `listing_id=eq.${listingId}` },
-        () => {
-          void qc.invalidateQueries({ queryKey: ["catalog", "detail", listingId] });
-          void qc.invalidateQueries({ queryKey: ["catalog", "bids", listingId] });
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "listings", filter: `id=eq.${listingId}` },
-        () => {
-          void qc.invalidateQueries({ queryKey: ["catalog", "detail", listingId] });
-        }
-      )
+      .on("postgres_changes", { event: "*", schema: "public", table: "bids", filter: `listing_id=eq.${listingId}` }, refresh)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "listings", filter: `id=eq.${listingId}` }, refresh)
       .subscribe();
 
     return () => {

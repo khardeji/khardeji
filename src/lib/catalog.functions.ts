@@ -54,6 +54,27 @@ export const getCatalog = createServerFn({ method: "GET" }).handler(async () => 
   };
 });
 
+/** One public listing (live or sold), read directly so a fresh listing is found even when the catalogue cache is stale. */
+export const getListingById = createServerFn({ method: "GET" })
+  .inputValidator((d: { id: string }) => ({ id: String(d.id ?? "").slice(0, 100) }))
+  .handler(async ({ data }) => {
+    if (!data.id) return { listing: null };
+    const sb = publicClient();
+    const { data: row, error } = await sb
+      .from("listings")
+      .select(PUBLIC_LISTING_COLUMNS)
+      .eq("id", data.id)
+      .in("status", ["approved", "sold"])
+      .maybeSingle();
+    if (error) {
+      console.error("listing read failed", error.message);
+      return { listing: null };
+    }
+    if (!row) return { listing: null };
+    const [listing] = await resolveListingImages(sb, [rowToListing(row)]);
+    return { listing: listing ?? null };
+  });
+
 /** Live home-page figures (counts only). */
 export const getSiteStats = createServerFn({ method: "GET" }).handler(async () => {
   const { data, error } = await publicClient().rpc("site_stats");

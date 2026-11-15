@@ -4,7 +4,9 @@
 
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import type { Database, Json } from "@/integrations/supabase/types";
+import type { Json } from "@/integrations/supabase/types";
+import type { Msg } from "./i18n";
+import { addonTable, insertMessage } from "./supabase-addons";
 import { validateNegotiationOffer } from "./negotiation";
 
 const missingTable = (code?: string) => code === "PGRST205" || code === "42P01";
@@ -72,7 +74,7 @@ async function createNotification(
 ) {
   try {
     // 1. Try dedicated notifications table
-    const { error } = await supabase.from("notifications").insert({
+    const { error } = await addonTable(supabase, "notifications").insert({
       user_id: payload.userId,
       type: payload.type,
       title: payload.title as any,
@@ -93,7 +95,7 @@ async function createNotification(
         link: payload.link ?? "",
       });
 
-      await supabase.from("messages").insert({
+      await insertMessage(supabase, {
         listing_id: payload.listingId ?? null,
         sender_id: payload.actorId || payload.userId,
         recipient_id: payload.userId,
@@ -115,16 +117,14 @@ async function rejectCompetingOffers(
   const now = new Date().toISOString();
   const losers: { buyerId: string }[] = [];
 
-  const { data: others } = await supabase
-    .from("offers")
+  const { data: others } = await addonTable(supabase, "offers")
     .select("id, buyer_id")
     .eq("listing_id", args.listingId)
     .eq("status", "pending")
     .neq("id", args.keepOfferId);
 
   if (others && others.length > 0) {
-    await supabase
-      .from("offers")
+    await addonTable(supabase, "offers")
       .update({ status: "rejected", updated_at: now })
       .in("id", others.map((o: { id: string }) => o.id));
     for (const o of others) {
@@ -271,7 +271,7 @@ export const placeAuctionBid = createServerFn({ method: "POST" })
 
     // Try recording into bids table if available
     try {
-      await supabase.from("bids").insert({
+      await addonTable(supabase, "bids").insert({
         listing_id: data.listingId,
         bidder_id: userId,
         amount: data.amount,
@@ -413,8 +413,7 @@ export const submitOffer = createServerFn({ method: "POST" })
     let offerId = "";
 
     // 1. Try dedicated offers table
-    const { data: inserted, error: offerErr } = await supabase
-      .from("offers")
+    const { data: inserted, error: offerErr } = await addonTable(supabase, "offers")
       .insert({
         listing_id: data.listingId,
         seller_id: sellerId,
@@ -474,9 +473,9 @@ export const submitOffer = createServerFn({ method: "POST" })
         status: "pending",
       });
 
-      const { data: msgRow, error: msgErr } = await supabase
-        .from("messages")
-        .insert({
+      const { id: msgId, error: msgErr } = await insertMessage(
+        supabase,
+        {
           listing_id: data.listingId,
           sender_id: userId,
           recipient_id: sellerId,
@@ -485,15 +484,15 @@ export const submitOffer = createServerFn({ method: "POST" })
           sender_email: profile?.email || "",
           content: offerContent,
           is_read: false,
-        })
-        .select("id")
-        .maybeSingle();
+        },
+        { returnId: true },
+      );
 
       if (msgErr) {
         console.error("persistent offer message error", msgErr);
         return { ok: false as const, error: "failed", message: "Échec de l'enregistrement de l'offre en base de données." };
       }
-      offerId = msgRow?.id || "";
+      offerId = msgId || "";
     } else if (offerErr) {
       console.error("offer insert error", offerErr.message);
       return { ok: false as const, error: "failed", message: "Échec de l'envoi de l'offre." };
@@ -527,8 +526,6 @@ export const submitOffer = createServerFn({ method: "POST" })
     };
   });
 
-export const submitNegotiationOffer = submitOffer;
-
 export const getIncomingOffers = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -537,8 +534,7 @@ export const getIncomingOffers = createServerFn({ method: "GET" })
     let offersData: any[] = [];
 
     // 1. Try dedicated offers table
-    const { data: dbOffers, error } = await supabase
-      .from("offers")
+    const { data: dbOffers, error } = await addonTable(supabase, "offers")
       .select("*")
       .eq("seller_id", userId)
       .order("created_at", { ascending: false });
@@ -573,7 +569,7 @@ export const getIncomingOffers = createServerFn({ method: "GET" })
                 status: p.status || "pending",
                 created_at: m.created_at,
                 buyer_snapshot: {
-                  name: m.sender_name,
+                  name: (m as { sender_name?: string }).sender_name,
                   phone: m.sender_phone,
                   email: m.sender_email,
                 },
@@ -651,8 +647,7 @@ export const getOutgoingOffers = createServerFn({ method: "GET" })
     let offersData: any[] = [];
 
     // 1. Try dedicated offers table
-    const { data: dbOffers, error } = await supabase
-      .from("offers")
+    const { data: dbOffers, error } = await addonTable(supabase, "offers")
       .select("*")
       .eq("buyer_id", userId)
       .order("created_at", { ascending: false });
@@ -747,8 +742,7 @@ export const respondToOffer = createServerFn({ method: "POST" })
     let offerUnit = "piece";
 
     // 1. Check dedicated offers table
-    const { data: offer, error } = await supabase
-      .from("offers")
+    const { data: offer } = await addonTable(supabase, "offers")
       .select("*")
       .eq("id", data.offerId)
       .maybeSingle();
@@ -774,8 +768,7 @@ export const respondToOffer = createServerFn({ method: "POST" })
         return { ok: false as const, error: "not_pending", message: "Cette offre n'est plus en attente." };
       } else {
         if (data.action === "accepted") {
-          const { data: taken } = await supabase
-            .from("offers")
+          const { data: taken } = await addonTable(supabase, "offers")
             .select("id")
             .eq("listing_id", offer.listing_id)
             .eq("status", "accepted")
@@ -789,8 +782,7 @@ export const respondToOffer = createServerFn({ method: "POST" })
             };
           }
         }
-        await supabase
-          .from("offers")
+        await addonTable(supabase, "offers")
           .update({ status: data.action, updated_at: new Date().toISOString() })
           .eq("id", data.offerId);
 
@@ -839,7 +831,7 @@ export const respondToOffer = createServerFn({ method: "POST" })
         }
 
         targetBuyerId = msg.sender_id;
-        targetListingId = msg.listing_id;
+        targetListingId = msg.listing_id ?? "";
         offeredPrice = Number(parsed.offered_price);
         offeredQuantity = Math.max(1, Number(parsed.quantity) || 1);
         offerUnit = parsed.unit || "piece";
@@ -871,8 +863,7 @@ export const respondToOffer = createServerFn({ method: "POST" })
       if (stockErr) return { ok: false as const, error: "failed", message: "Impossible de rendre la quantité." };
 
       if (offer) {
-        const { error: statusErr } = await supabase
-          .from("offers")
+        const { error: statusErr } = await addonTable(supabase, "offers")
           .update({ status: "cancelled", updated_at: new Date().toISOString() })
           .eq("id", data.offerId);
         if (statusErr) return { ok: false as const, error: "failed", message: "Impossible d'annuler la vente." };
@@ -932,7 +923,7 @@ export const respondToOffer = createServerFn({ method: "POST" })
       } else {
         const availableStock = Number(listing.stock);
         if (availableStock < offeredQuantity) {
-          await supabase.from("offers").update({ status: "pending" }).eq("id", data.offerId);
+          await addonTable(supabase, "offers").update({ status: "pending" }).eq("id", data.offerId);
           return {
             ok: false as const,
             error: "insufficient_stock",
@@ -1058,8 +1049,7 @@ export const submitQuantityRequest = createServerFn({ method: "POST" })
     let requestId = "";
 
     // 1. Try dedicated quantity_requests table
-    const { data: inserted, error: reqErr } = await supabase
-      .from("quantity_requests")
+    const { data: inserted, error: reqErr } = await addonTable(supabase, "quantity_requests")
       .insert({
         listing_id: data.listingId,
         seller_id: sellerId,
@@ -1090,9 +1080,9 @@ export const submitQuantityRequest = createServerFn({ method: "POST" })
         status: "pending",
       });
 
-      const { data: msgRow, error: msgErr } = await supabase
-        .from("messages")
-        .insert({
+      const { id: msgId, error: msgErr } = await insertMessage(
+        supabase,
+        {
           listing_id: data.listingId,
           sender_id: userId,
           recipient_id: sellerId,
@@ -1101,15 +1091,15 @@ export const submitQuantityRequest = createServerFn({ method: "POST" })
           sender_email: profile?.email || "",
           content: reqContent,
           is_read: false,
-        })
-        .select("id")
-        .maybeSingle();
+        },
+        { returnId: true },
+      );
 
       if (msgErr) {
         console.error("persistent quantity request message error", msgErr);
         return { ok: false as const, error: "failed", message: "Échec de l'enregistrement de la commande." };
       }
-      requestId = msgRow?.id || "";
+      requestId = msgId || "";
     } else if (reqErr) {
       console.error("quantity request insert error", reqErr.message);
       return { ok: false as const, error: "failed", message: "Échec de l'enregistrement de la demande." };
@@ -1151,8 +1141,7 @@ export const getSellerQuantityRequests = createServerFn({ method: "GET" })
     let reqsData: any[] = [];
 
     // 1. Try dedicated table
-    const { data: dbReqs, error } = await supabase
-      .from("quantity_requests")
+    const { data: dbReqs, error } = await addonTable(supabase, "quantity_requests")
       .select("*")
       .eq("seller_id", userId)
       .order("created_at", { ascending: false });
@@ -1186,7 +1175,7 @@ export const getSellerQuantityRequests = createServerFn({ method: "GET" })
                 status: p.status || "pending",
                 created_at: m.created_at,
                 buyer_snapshot: {
-                  name: m.sender_name,
+                  name: (m as { sender_name?: string }).sender_name,
                   phone: m.sender_phone,
                   email: m.sender_email,
                 },
@@ -1254,8 +1243,7 @@ export const getBuyerQuantityRequests = createServerFn({ method: "GET" })
     let reqsData: any[] = [];
 
     // 1. Try dedicated table
-    const { data: dbReqs, error } = await supabase
-      .from("quantity_requests")
+    const { data: dbReqs, error } = await addonTable(supabase, "quantity_requests")
       .select("*")
       .eq("buyer_id", userId)
       .order("created_at", { ascending: false });
@@ -1348,8 +1336,7 @@ export const respondToQuantityRequest = createServerFn({ method: "POST" })
     let currentStatus = "";
 
     // 1. Check dedicated quantity_requests table
-    const { data: req, error } = await supabase
-      .from("quantity_requests")
+    const { data: req } = await addonTable(supabase, "quantity_requests")
       .select("*")
       .eq("id", data.requestId)
       .maybeSingle();
@@ -1389,7 +1376,7 @@ export const respondToQuantityRequest = createServerFn({ method: "POST" })
       try {
         const parsed = JSON.parse(msg.content);
         currentStatus = parsed.status || "pending";
-        targetListingId = msg.listing_id;
+        targetListingId = msg.listing_id ?? "";
         targetBuyerId = msg.sender_id;
         requestedQuantity = Number(parsed.requested_quantity);
         unitLabel = parsed.unit || "piece";
@@ -1408,7 +1395,7 @@ export const respondToQuantityRequest = createServerFn({ method: "POST" })
       }
 
       // Restock the item and repost into the store
-      const { data: listing, error: lErr } = await supabase
+      const { data: listing } = await supabase
         .from("listings")
         .select("stock, status")
         .eq("id", targetListingId)
@@ -1426,8 +1413,7 @@ export const respondToQuantityRequest = createServerFn({ method: "POST" })
 
       // Update request status to "cancelled"
       if (isDedicatedTable) {
-        await supabase
-          .from("quantity_requests")
+        await addonTable(supabase, "quantity_requests")
           .update({ status: "cancelled", updated_at: new Date().toISOString() })
           .eq("id", data.requestId);
       } else {
@@ -1506,8 +1492,7 @@ export const respondToQuantityRequest = createServerFn({ method: "POST" })
         .eq("id", targetListingId);
 
       if (isDedicatedTable) {
-        await supabase
-          .from("quantity_requests")
+        await addonTable(supabase, "quantity_requests")
           .update({ status: "accepted", updated_at: new Date().toISOString() })
           .eq("id", data.requestId);
       } else {
@@ -1543,8 +1528,7 @@ export const respondToQuantityRequest = createServerFn({ method: "POST" })
     } else {
       // Rejected
       if (isDedicatedTable) {
-        await supabase
-          .from("quantity_requests")
+        await addonTable(supabase, "quantity_requests")
           .update({ status: "rejected", updated_at: new Date().toISOString() })
           .eq("id", data.requestId);
       } else {
@@ -1591,8 +1575,7 @@ export const getMyNotifications = createServerFn({ method: "GET" })
     let notifs: any[] = [];
 
     // 1. Try dedicated notifications table
-    const { data: dbNotifs, error } = await supabase
-      .from("notifications")
+    const { data: dbNotifs, error } = await addonTable(supabase, "notifications")
       .select("*")
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
@@ -1657,11 +1640,11 @@ export const markNotificationRead = createServerFn({ method: "POST" })
 
     // Try dedicated notifications table
     if (data.markAll) {
-      await supabase.from("notifications").update({ read: true }).eq("user_id", userId);
+      await addonTable(supabase, "notifications").update({ read: true }).eq("user_id", userId);
       // Also update messages table fallback
       await supabase.from("messages").update({ is_read: true }).eq("recipient_id", userId);
     } else if (data.id) {
-      await supabase.from("notifications").update({ read: true }).eq("id", data.id).eq("user_id", userId);
+      await addonTable(supabase, "notifications").update({ read: true }).eq("id", data.id).eq("user_id", userId);
       // Also update messages table fallback
       await supabase.from("messages").update({ is_read: true }).eq("id", data.id).eq("recipient_id", userId);
     }
@@ -1773,7 +1756,7 @@ export interface UserPurchase {
   id: string;
   type: "direct" | "negociation" | "auction";
   listingId: string;
-  listingTitle: Record<string, string>;
+  listingTitle: Msg;
   listingImage: string | null;
   unit: string;
   quantity: number;
@@ -1811,8 +1794,7 @@ export const getMyPurchases = createServerFn({ method: "GET" })
 
     // 1. Fetch Quantity Requests (Direct purchases)
     let dbQtyReqs: any[] = [];
-    const { data: qData, error: qErr } = await supabase
-      .from("quantity_requests")
+    const { data: qData, error: qErr } = await addonTable(supabase, "quantity_requests")
       .select("*")
       .eq("buyer_id", userId)
       .order("created_at", { ascending: false });
@@ -1853,8 +1835,7 @@ export const getMyPurchases = createServerFn({ method: "GET" })
 
     // 2. Fetch Offers (Negotiated purchases)
     let dbOffers: any[] = [];
-    const { data: oData, error: oErr } = await supabase
-      .from("offers")
+    const { data: oData, error: oErr } = await addonTable(supabase, "offers")
       .select("*")
       .eq("buyer_id", userId)
       .order("created_at", { ascending: false });

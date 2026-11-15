@@ -60,6 +60,7 @@ export function EditListingDialog({
   }, [listing]);
 
   const currentCat = categories.find((c) => c.slug === category);
+  const step = UNIT_LABEL[unit].step;
 
   const handleSave = async () => {
     if (!listing) return;
@@ -85,7 +86,7 @@ export function EditListingDialog({
         city: city.trim(),
         price: numPrice,
         unit,
-        stock: unit === "libre" ? 0 : Math.max(1, Math.round(Number(stock) || 1)),
+        stock: unit === "libre" ? 0 : Math.max(step, Math.round((Number(stock) || step) / step) * step),
       },
     }).catch(() => ({ ok: false, error: "failed" }) as const);
     setBusy(false);
@@ -173,10 +174,8 @@ export function EditListingDialog({
                 value={category}
                 onValueChange={(val) => {
                   setCategory(val);
-                  const newCat = categories.find((c) => c.slug === val);
-                  if (newCat && newCat.subcategories.length > 0) {
-                    setSubcategory(newCat.subcategories[0]);
-                  }
+                  const firstSub = categories.find((c) => c.slug === val)?.subcategories[0];
+                  setSubcategory(firstSub ?? "");
                 }}
               >
                 <SelectTrigger>
@@ -254,15 +253,11 @@ export function EditListingDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {UNITS.map((u) => {
-                    const lbl = UNIT_LABEL[u];
-                    if (!lbl) return null;
-                    return (
-                      <SelectItem key={u} value={u}>
-                        {t(lbl.long)} ({t(lbl.short)})
-                      </SelectItem>
-                    );
-                  })}
+                  {UNITS.map((u) => (
+                    <SelectItem key={u} value={u}>
+                      {t(UNIT_LABEL[u].long)} ({t(UNIT_LABEL[u].short)})
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -273,8 +268,8 @@ export function EditListingDialog({
                 <Input
                   id="edit-stock"
                   type="number"
-                  min="1"
-                  step="1"
+                  min={step}
+                  step={step}
                   value={stock}
                   onChange={(e) => setStock(e.target.value)}
                 />

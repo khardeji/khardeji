@@ -1,7 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { AlertCircle, Heart, Trash2 } from "lucide-react";
+import { AlertCircle, Gauge, Heart, Trash2 } from "lucide-react";
 import { Loading } from "@/components/admin/shared";
-import { AccountNav } from "@/components/site/AccountNav";
 import { ListingCard } from "@/components/site/ListingCard";
 import { PageHeader } from "@/components/site/SectionHeading";
 import { Button } from "@/components/ui/button";
@@ -48,8 +47,12 @@ function MyFavorites() {
           en: "Listings you saved for later.",
         })}
       />
-      <AccountNav current="favoris" />
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+        <Button asChild variant="outline" className="mb-6">
+          <Link to="/tableau-de-bord">
+            <Gauge className="size-4" /> {t({ ar: "لوحة التحكم", fr: "Tableau de bord membre", en: "Dashboard" })}
+          </Link>
+        </Button>
         {loading ? (
           <Loading />
         ) : saved.length === 0 && unavailableIds.length === 0 ? (

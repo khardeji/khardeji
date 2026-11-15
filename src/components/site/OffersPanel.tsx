@@ -36,6 +36,7 @@ import {
   getSellerBiddingRequests,
   respondToOffer,
 } from "@/lib/marketplace.functions";
+import { refreshListingViews } from "@/lib/invalidate";
 import { repostMyListing } from "@/lib/listings.functions";
 import { UNIT_LABEL } from "@/lib/quantity";
 
@@ -52,9 +53,9 @@ export function OffersPanel() {
   const sendResponse = useServerFn(respondToOffer);
   const repostListing = useServerFn(repostMyListing);
 
-  const incomingQ = useQuery({ queryKey: ["me", "offers", "incoming"], queryFn: () => fetchIncoming(), refetchInterval: 3000, refetchOnWindowFocus: true });
-  const outgoingQ = useQuery({ queryKey: ["me", "offers", "outgoing"], queryFn: () => fetchOutgoing(), refetchInterval: 3000, refetchOnWindowFocus: true });
-  const bidsQ = useQuery({ queryKey: ["me", "offers", "bids"], queryFn: () => fetchBids(), refetchInterval: 3000, refetchOnWindowFocus: true });
+  const incomingQ = useQuery({ queryKey: ["me", "offers", "incoming"], queryFn: () => fetchIncoming(), refetchOnWindowFocus: true });
+  const outgoingQ = useQuery({ queryKey: ["me", "offers", "outgoing"], queryFn: () => fetchOutgoing(), refetchOnWindowFocus: true });
+  const bidsQ = useQuery({ queryKey: ["me", "offers", "bids"], queryFn: () => fetchBids(), refetchOnWindowFocus: true });
 
   const [activeTab, setActiveTab] = useState<"incoming" | "bids" | "outgoing">("incoming");
   const [incomingStatusFilter, setIncomingStatusFilter] = useState<"all" | "pending" | "accepted" | "rejected">("all");
@@ -101,6 +102,8 @@ export function OffersPanel() {
           qc.invalidateQueries({ queryKey: ["me", "offers"] }),
           qc.invalidateQueries({ queryKey: ["me", "notifications"] }),
           qc.invalidateQueries({ queryKey: ["me", "listings"] }),
+          qc.invalidateQueries({ queryKey: ["me", "purchases"] }),
+          qc.invalidateQueries({ queryKey: ["me", "overview"] }),
           qc.invalidateQueries({ queryKey: ["catalog"] }),
         ]);
         if (selectedOffer?.id === offerId) {
@@ -385,12 +388,7 @@ export function OffersPanel() {
                                     en: "Listing reposted. It counts as a new post on your account.",
                                   }),
                                 );
-                                await Promise.all([
-                                  qc.invalidateQueries({ queryKey: ["me", "listings"] }),
-                                  qc.invalidateQueries({ queryKey: ["me", "offers"] }),
-                                  qc.invalidateQueries({ queryKey: ["me", "qty_requests"] }),
-                                  qc.invalidateQueries({ queryKey: ["me", "purchases"] }),
-                                ]);
+                                await refreshListingViews(qc);
                               } else {
                                 toast.error(t({ ar: "تعذر إعادة النشر", fr: "Republication impossible", en: "Could not repost" }));
                               }

@@ -1,27 +1,20 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import {
-  Bell,
-  Check,
-  CheckCheck,
-  Gavel,
-  HandCoins,
-  Package,
-} from "lucide-react";
+import { Bell, CheckCheck, Gavel, HandCoins, Package } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/hooks/use-auth";
 import { useI18n } from "@/hooks/use-i18n";
 import { useRealtimeNotifications } from "@/hooks/use-realtime";
 import { getMyNotifications, markNotificationRead } from "@/lib/marketplace.functions";
+import { isInternalPath } from "@/lib/navigation";
 
 export function NotificationBell() {
   const { user } = useAuth();
@@ -39,7 +32,7 @@ export function NotificationBell() {
     queryKey: ["me", "notifications"],
     queryFn: () => fetchNotifs(),
     enabled: !!user,
-    refetchInterval: 3000,
+    refetchInterval: 30_000,
     refetchOnWindowFocus: true,
   });
 
@@ -53,13 +46,13 @@ export function NotificationBell() {
     await qc.invalidateQueries({ queryKey: ["me", "notifications"] });
   }
 
-  async function handleClickItem(notif: any) {
+  async function handleClickItem(notif: (typeof notifications)[number]) {
+    if (notif.link && isInternalPath(notif.link)) {
+      void navigate({ href: notif.link });
+    }
     if (!notif.read) {
       await markRead({ data: { id: notif.id } });
       await qc.invalidateQueries({ queryKey: ["me", "notifications"] });
-    }
-    if (notif.link) {
-      navigate({ to: notif.link });
     }
   }
 

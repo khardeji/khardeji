@@ -39,14 +39,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import {
-  BOOST_DURATIONS,
-  BOOST_NAMES,
-  getBoostTimeRemaining,
-  isBoostActive,
-  type BoostType,
-  type Listing,
-} from "@/data/catalog";
+import { BOOST_NAMES, getBoostTimeRemaining, isBoostActive, type BoostType } from "@/data/catalog";
 import { useI18n } from "@/hooks/use-i18n";
 import { getMyListings } from "@/lib/listings.functions";
 import { applyBoost, BOOST_COSTS, getMyOverview, removeBoost, type BoostResult } from "@/lib/services.functions";
@@ -123,13 +116,11 @@ export function BoostDialog({
   const [busy, setBusy] = useState(false);
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
 
+  const firstApprovedId = approvedListings[0]?.id;
   useEffect(() => {
-    if (initialListingId) {
-      setSelectedListingId(initialListingId);
-    } else if (approvedListings[0]?.id && !selectedListingId) {
-      setSelectedListingId(approvedListings[0].id);
-    }
-  }, [initialListingId, open, approvedListings]);
+    if (initialListingId) setSelectedListingId(initialListingId);
+    else if (firstApprovedId) setSelectedListingId((cur) => cur || firstApprovedId);
+  }, [initialListingId, open, firstApprovedId]);
 
   const selectedListing = approvedListings.find((l) => l.id === selectedListingId);
   const activeBoost = selectedListing?.activeBoost && isBoostActive(selectedListing.activeBoost) ? selectedListing.activeBoost : null;

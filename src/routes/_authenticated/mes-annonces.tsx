@@ -24,6 +24,7 @@ import {
 import { useAuth } from "@/hooks/use-auth";
 import { useI18n } from "@/hooks/use-i18n";
 import { pageMeta, type Msg } from "@/lib/i18n";
+import { refreshListingViews } from "@/lib/invalidate";
 import { getEffectivePlan, PLAN_CONFIG } from "@/lib/listing-rules";
 import { deleteMyListing, getMyListings, markListingSold, repostMyListing } from "@/lib/listings.functions";
 import { getMyOverview } from "@/lib/services.functions";
@@ -58,7 +59,7 @@ const STATUS_HELP: Record<ListingStatus, Msg> = {
 
 function MyListings() {
   const { t, dt, date } = useI18n();
-  const { user, loading: authLoading } = useAuth();
+  const { user } = useAuth();
   const fetchMine = useServerFn(getMyListings);
   const fetchOverview = useServerFn(getMyOverview);
   const remove = useServerFn(deleteMyListing);
@@ -68,7 +69,7 @@ function MyListings() {
   const q = useQuery({ queryKey: ["me", "listings"], queryFn: () => fetchMine(), enabled: !!user, retry: false });
   const overviewQuery = useQuery({ queryKey: ["me", "overview"], queryFn: () => fetchOverview(), enabled: !!user });
   const effectivePlan = getEffectivePlan(overviewQuery.data?.subscriptionPlan, overviewQuery.data?.subscriptionExpiresAt);
-  const planLimits = PLAN_CONFIG[effectivePlan] ?? PLAN_CONFIG.basique;
+  const planLimits = PLAN_CONFIG[effectivePlan];
   const activeCount = (overviewQuery.data?.listingsCount.approved ?? 0) + (overviewQuery.data?.listingsCount.pending ?? 0);
   const isLimitReached = !overviewQuery.isLoading && activeCount >= planLimits.maxListings;
 
@@ -100,7 +101,11 @@ function MyListings() {
     const res = await remove({ data: { id } }).catch(() => ({ ok: false as const }));
     if (res.ok) {
       toast.success(t({ ar: "الإعلان تفسخ.", fr: "Annonce supprimée.", en: "Listing deleted." }));
-      await Promise.all([qc.invalidateQueries({ queryKey: ["me", "listings"] }), qc.invalidateQueries({ queryKey: ["catalog"] })]);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["me", "listings"] }),
+        qc.invalidateQueries({ queryKey: ["me", "overview"] }),
+        qc.invalidateQueries({ queryKey: ["catalog"] }),
+      ]);
     } else toast.error(t(A.failed));
   }
 
@@ -275,13 +280,7 @@ function MyListings() {
                               fr: "Annonce republiée : elle compte comme une nouvelle annonce sur votre compte.",
                               en: "Listing reposted. It counts as a new post on your account.",
                             }));
-                            await Promise.all([
-                              qc.invalidateQueries({ queryKey: ["me", "listings"] }),
-                              qc.invalidateQueries({ queryKey: ["me", "overview"] }),
-                              qc.invalidateQueries({ queryKey: ["me", "offers"] }),
-                              qc.invalidateQueries({ queryKey: ["me", "qty_requests"] }),
-                              qc.invalidateQueries({ queryKey: ["me", "purchases"] }),
-                            ]);
+                            await refreshListingViews(qc);
                           } else {
                             toast.error(t({ ar: "تعذر إعادة النشر. حدّد كمية في التعديل أولاً إن كان المخزون صفراً.", fr: "Republication impossible. Indiquez une quantité si le stock est à zéro.", en: "Could not repost. Set a quantity first if stock is zero." }));
                           }
@@ -322,7 +321,6 @@ function MyListings() {
         listing={editingListing}
         open={!!editingListing}
         onClose={() => setEditingListing(null)}
-        onSuccess={() => void qc.invalidateQueries({ queryKey: ["me", "listings"] })}
       />
     </>
   );

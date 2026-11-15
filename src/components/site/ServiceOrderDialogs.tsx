@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Check, Coins, Loader2, ShieldCheck, Sparkles } from "lucide-react";
+import { Check, Coins, Loader2, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -22,8 +22,10 @@ export interface TokenPackItem {
   tag?: Msg | null | undefined;
 }
 
+const DEFAULT_PACK: TokenPackItem = { id: "336cb805-3e53-4766-891c-9b3461f73282", tokens: 10, price: 10, tag: null };
+
 const FALLBACK_PACKS: TokenPackItem[] = [
-  { id: "336cb805-3e53-4766-891c-9b3461f73282", tokens: 10, price: 10, tag: null },
+  DEFAULT_PACK,
   { id: "1ef534c4-e149-4548-98e5-608659746944", tokens: 30, price: 25, tag: { ar: "الأكثر طلباً", fr: "Populaire", en: "Popular" } },
   { id: "b96afa83-26be-453a-bead-335237bf3f48", tokens: 80, price: 60, tag: null },
   { id: "8b39be68-eed1-47a7-b15d-892f84279281", tokens: 200, price: 130, tag: { ar: "أحسن سوم", fr: "Meilleur prix", en: "Best value" } },
@@ -46,7 +48,7 @@ export function BuyTokensDialog({
   const { data: pricing } = useQuery(pricingQuery);
   const packs: TokenPackItem[] = (pricing?.packs && pricing.packs.length > 0) ? pricing.packs : FALLBACK_PACKS;
 
-  const [selectedPackId, setSelectedPackId] = useState<string>(() => pack?.id || packs[1]?.id || packs[0]?.id);
+  const [selectedPackId, setSelectedPackId] = useState<string>(() => pack?.id || packs[1]?.id || packs[0]?.id || DEFAULT_PACK.id);
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [needAccount, setNeedAccount] = useState(false);
@@ -60,7 +62,7 @@ export function BuyTokensDialog({
     }
   }, [pack?.id, pack?.tokens, packs]);
 
-  const activePack = packs.find((p) => p.id === selectedPackId || p.tokens === pack?.tokens) || packs[1] || packs[0];
+  const activePack = packs.find((p) => p.id === selectedPackId || p.tokens === pack?.tokens) ?? packs[1] ?? packs[0] ?? DEFAULT_PACK;
 
   const handleBuy = async () => {
     if (!user) {

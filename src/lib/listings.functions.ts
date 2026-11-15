@@ -2,6 +2,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Json } from "@/integrations/supabase/types";
+import { addonTable } from "./supabase-addons";
 import { resolveListingImages, rowToListing, STORAGE_PREFIX } from "./catalog-map";
 import { getEffectivePlan, listingProblems, PLAN_CONFIG, type ListingInput, type ListingProblem } from "./listing-rules";
 
@@ -26,7 +27,7 @@ export const createListing = createServerFn({ method: "POST" })
     const userPlan = (profile as any)?.subscription_plan || "basique";
     const expiresAt = (profile as any)?.subscription_expires_at;
     const effectivePlan = getEffectivePlan(userPlan, expiresAt);
-    const planLimits = PLAN_CONFIG[effectivePlan] ?? PLAN_CONFIG.basique;
+    const planLimits = PLAN_CONFIG[effectivePlan];
 
     // Quota check: active and pending listings cannot exceed the user's plan limit
     const { count: activeCount } = await supabase
@@ -213,7 +214,7 @@ export const setMyListingStock = createServerFn({ method: "POST" })
  */
 export const repostMyListing = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { id: string; stock?: number }) => ({
+  .inputValidator((d: { id: string; stock?: number | undefined }) => ({
     id: String(d.id),
     stock: d.stock == null ? undefined : Number(d.stock),
   }))
@@ -274,8 +275,8 @@ export const repostMyListing = createServerFn({ method: "POST" })
 
     // Keep accepted offers and quantity deals on the new post.
     // They reference the listing, and deleting the sold original would otherwise remove them.
-    await supabase.from("offers").update({ listing_id: created.id }).eq("listing_id", data.id).eq("seller_id", userId);
-    await supabase.from("quantity_requests").update({ listing_id: created.id }).eq("listing_id", data.id).eq("seller_id", userId);
+    await addonTable(supabase, "offers").update({ listing_id: created.id }).eq("listing_id", data.id).eq("seller_id", userId);
+    await addonTable(supabase, "quantity_requests").update({ listing_id: created.id }).eq("listing_id", data.id).eq("seller_id", userId);
     await supabase.from("messages").update({ listing_id: created.id }).eq("listing_id", data.id).or(`sender_id.eq.${userId},recipient_id.eq.${userId}`);
     await supabase.from("listing_private").update({ listing_id: created.id }).eq("listing_id", data.id).eq("owner_id", userId);
     await supabase.from("favorites").update({ listing_id: created.id }).eq("listing_id", data.id);

@@ -13,7 +13,7 @@ import { useI18n } from "@/hooks/use-i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { PHOTO_BUCKET } from "@/lib/catalog-map";
 import { catalogQuery, useCatalog } from "@/lib/catalog-queries";
-import { getEffectivePlan, MAX_PHOTOS, PLAN_CONFIG, type ListingProblem } from "@/lib/listing-rules";
+import { getEffectivePlan, PLAN_CONFIG, type ListingProblem } from "@/lib/listing-rules";
 import { createListing } from "@/lib/listings.functions";
 import { pageMeta, type Msg } from "@/lib/i18n";
 import { UNIT_LABEL, type SaleUnit } from "@/lib/quantity";
@@ -126,7 +126,7 @@ function Publish() {
   const [subscribingPlan, setSubscribingPlan] = useState<{ id: "pro" | "entreprise"; name: Msg; price: number } | null>(null);
 
   const effectivePlan = getEffectivePlan(overview?.subscriptionPlan, overview?.subscriptionExpiresAt);
-  const planLimits = PLAN_CONFIG[effectivePlan] ?? PLAN_CONFIG.basique;
+  const planLimits = PLAN_CONFIG[effectivePlan];
   const activeCount = (overview?.listingsCount.approved ?? 0) + (overview?.listingsCount.pending ?? 0);
   const isLimitReached = !loadingOverview && activeCount >= planLimits.maxListings;
   const currentTokens = overview?.tokensBalance ?? 0;
@@ -205,8 +205,7 @@ function Publish() {
     const cleanup = () => (uploaded.length ? supabase.storage.from(PHOTO_BUCKET).remove(uploaded) : Promise.resolve());
     try {
       const { data: auth } = await supabase.auth.getUser();
-      if (!auth.user) {
-        navigate({ to: "/connexion", search: { redirect: "/publier", raison: "publier" } });
+      if (!auth.user) { navigate({ to: "/connexion", search: { redirect: "/publier", raison: "publier" } });
         return;
       }
       for (const p of d.photos) {
@@ -250,11 +249,13 @@ function Publish() {
         return;
       }
       d.photos.forEach((p) => URL.revokeObjectURL(p.url));
-      await qc.invalidateQueries({ queryKey: ["me", "listings"] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["me", "listings"] }),
+        qc.invalidateQueries({ queryKey: ["me", "overview"] }),
+      ]);
       toast.success(t({ ar: "الإعلان تبعث للمراجعة", fr: "Annonce envoyée pour validation", en: "Listing sent for review" }), {
         description: t({ ar: "باش يتنشر كي فريقنا يقبلو.", fr: "Elle sera en ligne dès que notre équipe l'aura validée.", en: "It goes live once our team approves it." }),
-      });
-      navigate({ to: "/mes-annonces" });
+      }); navigate({ to: "/mes-annonces" });
     } catch {
       await cleanup();
       toast.error(t(PROBLEM_MSG.failed));

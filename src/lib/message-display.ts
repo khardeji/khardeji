@@ -4,21 +4,41 @@ import { formatDT, formatNumber } from "./format";
 function pickMsg(value: unknown, locale: Locale): string | null {
   if (typeof value === "string" && value.trim()) return value.trim();
   if (!value || typeof value !== "object") return null;
-  const o = value as Record<string, unknown>;
+  const o = value as Partial<Record<Locale, unknown>>;
   const picked = o[locale] ?? o.fr ?? o.ar ?? o.en;
   return typeof picked === "string" && picked.trim() ? picked.trim() : null;
 }
 
+const STATUS_LABEL = {
+  pending: { ar: "قيد الانتظار", fr: "en attente", en: "pending" },
+  accepted: { ar: "مقبولة", fr: "acceptée", en: "accepted" },
+  rejected: { ar: "مرفوضة", fr: "refusée", en: "rejected" },
+  cancelled: { ar: "ملغاة", fr: "annulée", en: "cancelled" },
+  fulfilled: { ar: "منفّذة", fr: "honorée", en: "fulfilled" },
+} satisfies Record<string, Msg>;
+
 function statusLabel(status: string, locale: Locale): string {
-  const map: Record<string, Msg> = {
-    pending: { ar: "قيد الانتظار", fr: "en attente", en: "pending" },
-    accepted: { ar: "مقبولة", fr: "acceptée", en: "accepted" },
-    rejected: { ar: "مرفوضة", fr: "refusée", en: "rejected" },
-    cancelled: { ar: "ملغاة", fr: "annulée", en: "cancelled" },
-    fulfilled: { ar: "منفّذة", fr: "honorée", en: "fulfilled" },
-  };
-  return (map[status] ?? map.pending)[locale];
+  const label = (STATUS_LABEL as Record<string, Msg | undefined>)[status] ?? STATUS_LABEL.pending;
+  return label[locale];
 }
+
+type Payload = Partial<
+  Record<
+    | "__kind"
+    | "title"
+    | "message"
+    | "offered_price"
+    | "original_price"
+    | "quantity"
+    | "unit"
+    | "notes"
+    | "status"
+    | "requested_quantity"
+    | "total_value"
+    | "delivery_location",
+    unknown
+  >
+>;
 
 function unitLabel(unit: unknown, locale: Locale): string {
   if (typeof unit === "string" && unit.trim()) return unit.trim();
@@ -36,7 +56,7 @@ export function displayMessageContent(raw: string | null | undefined, locale: Lo
     const parsed = JSON.parse(text) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return text;
 
-    const p = parsed as Record<string, unknown>;
+    const p = parsed as Payload;
     const kind = typeof p.__kind === "string" ? p.__kind : "";
 
     if (kind === "notification") {

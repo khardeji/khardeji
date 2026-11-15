@@ -13,6 +13,7 @@ import {
   listingSearchText,
   SALE_TYPE_LABEL,
   subcategoryLabel,
+  type Listing,
   type SaleType,
 } from "@/data/catalog";
 import { useI18n } from "@/hooks/use-i18n";
@@ -175,8 +176,9 @@ function Catalogue() {
   const { listings: LISTINGS, getCategory } = useCatalog();
 
   const q = search.q?.toLowerCase();
+  const priceOf = (l: Listing) => (l.saleType === "enchere" ? auctionCurrentPrice(l) : l.price);
   let results = LISTINGS.filter((l) => {
-    const price = l.saleType === "enchere" ? auctionCurrentPrice(l) : l.price;
+    const price = priceOf(l);
     if (q && !listingSearchText(l).includes(q)) return false;
     if (search.cat && l.category !== search.cat) return false;
     if (search.sub && l.subcategory !== search.sub) return false;
@@ -193,8 +195,8 @@ function Catalogue() {
     if (boostDiff !== 0) return boostDiff;
     // Then apply the user-selected sort
     if (sort === "recent") return b.publishedAt.localeCompare(a.publishedAt);
-    if (sort === "prix-asc") return a.price - b.price;
-    return b.price - a.price;
+    if (sort === "prix-asc") return priceOf(a) - priceOf(b);
+    return priceOf(b) - priceOf(a);
   });
 
   const activeCat = search.cat ? getCategory(search.cat) : undefined;

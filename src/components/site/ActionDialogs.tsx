@@ -156,7 +156,7 @@ export function ConfirmActionDialog({
 }
 
 /** After confirming: the deal is finalised directly with the seller. */
-export function ContactSellerDialog({
+export function OrderConfirmedDialog({
   open,
   onClose,
   title,

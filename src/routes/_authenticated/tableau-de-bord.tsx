@@ -1,16 +1,12 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import {
   BadgeCheck,
-  Building2,
-  Calendar,
-  Check,
   CheckCircle2,
   Clock,
   Coins,
-  CreditCard,
   Edit3,
   ExternalLink,
   Flame,
@@ -20,14 +16,12 @@ import {
   Mail,
   MessageSquare,
   Package,
-  Phone,
   Plus,
   Receipt,
   Rocket,
   ShieldCheck,
   ShoppingBag,
   Trash2,
-  User,
 } from "lucide-react";
 import { toast } from "sonner";
 import { STATUS_BADGE } from "@/components/admin/Listings";
@@ -50,12 +44,12 @@ import {
   LISTING_STATUS_LABEL,
   SALE_TYPE_LABEL,
   type Listing,
-  type ListingStatus,
 } from "@/data/catalog";
 import { useAuth } from "@/hooks/use-auth";
 import { useI18n } from "@/hooks/use-i18n";
 import { useRealtimeDashboard } from "@/hooks/use-realtime";
 import { pageMeta, type Msg } from "@/lib/i18n";
+import { refreshListingViews } from "@/lib/invalidate";
 import { deleteMyListing, getMyListings, markListingSold, repostMyListing } from "@/lib/listings.functions";
 import { getEffectivePlan, PLAN_CONFIG } from "@/lib/listing-rules";
 import { getIncomingOffers, getMyPurchases, getSellerQuantityRequests } from "@/lib/marketplace.functions";
@@ -65,17 +59,20 @@ import {
   getMyMessages,
   getMyOverview,
   getMyRequests,
-  markMessageRead,
-  type MessageItem,
   type UserBoostItem,
   type UserRequestItem,
 } from "@/lib/services.functions";
 
+const DASHBOARD_TABS = ["overview", "listings", "messages", "offers", "requests", "purchases", "subscription"] as const;
+type DashboardTab = (typeof DASHBOARD_TABS)[number];
+
+function isDashboardTab(v: unknown): v is DashboardTab {
+  return typeof v === "string" && (DASHBOARD_TABS as readonly string[]).includes(v);
+}
+
 export const Route = createFileRoute("/_authenticated/tableau-de-bord")({
-  validateSearch: (search: Record<string, unknown>): { tab?: "overview" | "listings" | "messages" | "offers" | "requests" | "purchases" | "subscription" } => ({
-    tab: (["overview", "listings", "messages", "offers", "requests", "purchases", "subscription"] as const).includes(search.tab as any)
-      ? (search.tab as any)
-      : undefined,
+  validateSearch: (search: Record<string, unknown>): { tab?: DashboardTab | undefined } => ({
+    tab: isDashboardTab(search["tab"]) ? search["tab"] : undefined,
   }),
   ssr: false,
   head: ({ match }) => ({
@@ -92,20 +89,29 @@ export const Route = createFileRoute("/_authenticated/tableau-de-bord")({
       { name: "robots", content: "noindex" },
     ],
   }),
-  errorComponent: ({ error, reset }) => (
-    <div className="mx-auto max-w-lg px-4 py-20 text-center">
-      <h2 className="text-xl font-semibold text-foreground">Tableau de bord temporairement indisponible</h2>
-      <p className="mt-2 text-sm text-muted-foreground">
-        {(error as any)?.message || "Une erreur est survenue lors du chargement de vos données."}
-      </p>
-      <div className="mt-6 flex justify-center gap-3">
-        <Button variant="rust" onClick={() => reset()}>Réessayer</Button>
-        <Button asChild variant="outline"><Link to="/">Retour à l'accueil</Link></Button>
-      </div>
-    </div>
-  ),
+  errorComponent: DashboardError,
   component: DashboardPage,
 });
+
+function DashboardError({ reset }: { reset: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="mx-auto max-w-lg px-4 py-20 text-center">
+      <h2 className="text-xl font-semibold text-foreground">
+        {t({ ar: "لوحة التحكم مش متوفّرة توّا", fr: "Tableau de bord temporairement indisponible", en: "Dashboard temporarily unavailable" })}
+      </h2>
+      <p className="mt-2 text-sm text-muted-foreground">
+        {t({ ar: "صار مشكل في تحميل المعطيات متاعك.", fr: "Une erreur est survenue lors du chargement de vos données.", en: "Something went wrong while loading your data." })}
+      </p>
+      <div className="mt-6 flex justify-center gap-3">
+        <Button variant="rust" onClick={() => reset()}>{t({ ar: "عاود", fr: "Réessayer", en: "Try again" })}</Button>
+        <Button asChild variant="outline">
+          <Link to="/">{t({ ar: "ارجع للرئيسية", fr: "Retour à l'accueil", en: "Back to home" })}</Link>
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 export function DashboardPage() {
   const { t, dt, date, num, dir } = useI18n();
@@ -123,80 +129,59 @@ export function DashboardPage() {
   const removeListing = useServerFn(deleteMyListing);
   const markSold = useServerFn(markListingSold);
   const repost = useServerFn(repostMyListing);
-  const setRead = useServerFn(markMessageRead);
   const fetchIncomingOffers = useServerFn(getIncomingOffers);
   const fetchSellerQtyReqs = useServerFn(getSellerQuantityRequests);
   const fetchPurchases = useServerFn(getMyPurchases);
 
+  // Freshness comes from useRealtimeDashboard (socket + slow fallback), not per-query polling.
+  const live = { enabled: !!user, refetchOnWindowFocus: true, retry: false } as const;
+
   const { data: overview, isLoading: overviewLoading } = useQuery({
     queryKey: ["me", "overview"],
     queryFn: () => fetchOverview(),
-    enabled: !!user,
-    refetchInterval: 3000,
-    refetchOnWindowFocus: true,
-    retry: false,
+    ...live,
   });
   const { data: listings, isLoading: listingsLoading } = useQuery({
     queryKey: ["me", "listings"],
     queryFn: () => fetchListings(),
-    enabled: !!user,
-    refetchInterval: 3000,
-    refetchOnWindowFocus: true,
-    retry: false,
+    ...live,
   });
   const { data: messages, isLoading: messagesLoading } = useQuery({
     queryKey: ["me", "messages"],
     queryFn: () => fetchMessages(),
-    enabled: !!user,
-    refetchInterval: 3000,
-    refetchOnWindowFocus: true,
-    retry: false,
+    ...live,
   });
   const { data: requests } = useQuery({
     queryKey: ["me", "requests"],
     queryFn: () => fetchRequests(),
-    enabled: !!user,
-    refetchInterval: 3000,
-    refetchOnWindowFocus: true,
-    retry: false,
+    ...live,
   });
   const { data: boosts } = useQuery({
     queryKey: ["me", "boosts"],
     queryFn: () => fetchBoosts(),
-    enabled: !!user,
-    refetchInterval: 3000,
-    refetchOnWindowFocus: true,
-    retry: false,
+    ...live,
   });
   const { data: incomingOffers } = useQuery({
     queryKey: ["me", "offers", "incoming"],
     queryFn: () => fetchIncomingOffers(),
-    enabled: !!user,
-    refetchInterval: 3000,
-    refetchOnWindowFocus: true,
-    retry: false,
+    ...live,
   });
   const { data: sellerQtyReqs } = useQuery({
     queryKey: ["me", "qty_requests", "seller"],
     queryFn: () => fetchSellerQtyReqs(),
-    enabled: !!user,
-    refetchInterval: 3000,
-    refetchOnWindowFocus: true,
-    retry: false,
+    ...live,
   });
   const { data: purchasesData } = useQuery({
     queryKey: ["me", "purchases"],
     queryFn: () => fetchPurchases(),
-    enabled: !!user,
-    refetchInterval: 3000,
-    refetchOnWindowFocus: true,
-    retry: false,
+    ...live,
   });
 
   const search = Route.useSearch();
-  const [activeTab, setActiveTab] = useState<"overview" | "listings" | "messages" | "offers" | "requests" | "purchases" | "subscription">(
-    search.tab || "overview"
-  );
+  const navigate = useNavigate({ from: Route.fullPath });
+  const activeTab: DashboardTab = search.tab ?? "overview";
+  const setActiveTab = (tab: DashboardTab) =>
+    void navigate({ search: { tab: tab === "overview" ? undefined : tab }, replace: true, resetScroll: false });
   const pendingOffersCount = (incomingOffers ?? []).filter((o) => o.status === "pending").length;
   const pendingQtyReqsCount = (sellerQtyReqs ?? []).filter((r) => r.status === "pending").length;
   const confirmedPurchasesCount = purchasesData?.summary.confirmedPurchases ?? 0;
@@ -238,14 +223,7 @@ export function DashboardPage() {
           en: "Listing reposted. It counts as a new post on your account.",
         }),
       );
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ["me", "listings"] }),
-        qc.invalidateQueries({ queryKey: ["me", "overview"] }),
-        qc.invalidateQueries({ queryKey: ["me", "offers"] }),
-        qc.invalidateQueries({ queryKey: ["me", "qty_requests"] }),
-        qc.invalidateQueries({ queryKey: ["me", "purchases"] }),
-        qc.invalidateQueries({ queryKey: ["catalog"] }),
-      ]);
+      await refreshListingViews(qc);
     } else {
       toast.error(
         t({
@@ -269,14 +247,6 @@ export function DashboardPage() {
     } else {
       toast.error(t({ ar: "فشل حذف الإعلان.", fr: "Échec de la suppression.", en: "Failed to delete listing." }));
     }
-  };
-
-  const handleMarkRead = async (messageId: string) => {
-    await setRead({ data: { messageId } });
-    await Promise.all([
-      qc.invalidateQueries({ queryKey: ["me", "messages"] }),
-      qc.invalidateQueries({ queryKey: ["me", "overview"] }),
-    ]);
   };
 
   if (authLoading || (user && (overviewLoading || listingsLoading))) {
@@ -311,7 +281,7 @@ export function DashboardPage() {
   const planExpiry = overview?.subscriptionExpiresAt;
   const isPro = plan === "pro" || plan === "entreprise";
   const effectivePlan = getEffectivePlan(plan, planExpiry);
-  const planLimits = PLAN_CONFIG[effectivePlan] ?? PLAN_CONFIG.basique;
+  const planLimits = PLAN_CONFIG[effectivePlan];
   const activeCount = (overview?.listingsCount.approved ?? 0) + (overview?.listingsCount.pending ?? 0);
   const isLimitReached = activeCount >= planLimits.maxListings;
 
@@ -461,7 +431,7 @@ export function DashboardPage() {
 
         {/* Dashboard Tabs */}
         <div className="mt-10">
-          <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} dir={dir}>
+          <Tabs value={activeTab} onValueChange={(v) => isDashboardTab(v) && setActiveTab(v)} dir={dir}>
             <TabsList className="mb-6 h-auto flex-wrap justify-start gap-1 bg-muted p-1">
               <TabsTrigger value="overview" className="gap-2 px-4 py-2">
                 <Rocket className="size-4" />
@@ -1017,21 +987,25 @@ export function DashboardPage() {
                         <div>
                           <div className="flex items-center gap-2">
                             <Badge variant={r.status === "approved" ? "olive" : r.status === "rejected" ? "secondary" : "brass"}>
-                              {r.status === "approved" ? "Validée" : r.status === "rejected" ? "Rejetée" : "En attente"}
+                              {r.status === "approved"
+                                ? t({ ar: "مقبول", fr: "Validée", en: "Approved" })
+                                : r.status === "rejected"
+                                  ? t({ ar: "مرفوض", fr: "Rejetée", en: "Rejected" })
+                                  : t({ ar: "في الانتظار", fr: "En attente", en: "Pending" })}
                             </Badge>
                             <span className="font-semibold text-foreground text-sm">
                               {r.type === "token_pack"
-                                ? `Pack de ${r.tokensCount || 0} jetons`
-                                : `Forfait ${(r.planId || "Pro").toUpperCase()}`}
+                                ? t({ ar: `باقة ${num(r.tokensCount || 0)} نقطة`, fr: `Pack de ${num(r.tokensCount || 0)} jetons`, en: `${num(r.tokensCount || 0)} token pack` })
+                                : `${t({ ar: "باقة", fr: "Forfait", en: "Plan" })} ${(r.planId || "Pro").toUpperCase()}`}
                             </span>
                           </div>
                           <p className="mt-1 text-xs text-muted-foreground">
-                            {date(r.createdAt || (r as any).created_at)} · Montant : {dt(r.amount)}
+                            {date(r.createdAt)} · {t({ ar: "المبلغ:", fr: "Montant :", en: "Amount:" })} {dt(r.amount)}
                           </p>
                         </div>
                         {r.adminNotes && (
                           <p className="text-xs text-muted-foreground bg-muted/60 px-2 py-1 rounded">
-                            Note : {r.adminNotes}
+                            {t({ ar: "ملاحظة:", fr: "Note :", en: "Note:" })} {r.adminNotes}
                           </p>
                         )}
                       </div>

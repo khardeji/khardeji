@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -10,16 +10,13 @@ import {
   ExternalLink,
   Gavel,
   HandCoins,
-  HelpCircle,
   Mail,
   MapPin,
   MessageCircle,
-  Package,
   Phone,
   Receipt,
   RefreshCw,
   Search,
-  ShieldAlert,
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
@@ -28,7 +25,6 @@ import {
   Wallet,
   XCircle,
 } from "lucide-react";
-import { toast } from "sonner";
 import { Loading } from "@/components/admin/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -46,14 +42,12 @@ import { UNIT_LABEL } from "@/lib/quantity";
 import { resolveImage } from "@/data/catalog";
 
 export function PurchasesPanel() {
-  const { t, dt, date, num, dir } = useI18n();
-  const qc = useQueryClient();
+  const { t, dt, date, num } = useI18n();
 
   const fetchPurchases = useServerFn(getMyPurchases);
   const { data, isLoading, isRefetching, refetch } = useQuery({
     queryKey: ["me", "purchases"],
     queryFn: () => fetchPurchases(),
-    refetchInterval: 3000,
     refetchOnWindowFocus: true,
   });
 

@@ -6,10 +6,11 @@ import heroImg from "@/assets/listing-lathe.jpg";
 import { Button } from "@/components/ui/button";
 import { PasswordInput } from "@/components/site/PasswordInput";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { safeRedirect, useAuth } from "@/hooks/use-auth";
+import { useAuth } from "@/hooks/use-auth";
 import { useI18n } from "@/hooks/use-i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { pageMeta, type Msg } from "@/lib/i18n";
+import { safeRedirect } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 type Mode = "connexion" | "inscription";
@@ -77,7 +78,7 @@ function AuthPage() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
 
-  const goNext = () => navigate({ to: redirectTo, replace: true });
+  const goNext = () => void navigate({ href: redirectTo, replace: true });
 
   async function signIn(e: FormEvent) {
     e.preventDefault();

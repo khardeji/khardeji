@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Coins, Gauge, HandCoins, Heart, LayoutDashboard, ListChecks, LogOut, Menu, Package, Plus, Receipt, UserRound } from "lucide-react";
+import { Coins, Gauge, Heart, LayoutDashboard, ListChecks, LogOut, Menu, Plus, Receipt, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -34,8 +34,6 @@ const DASHBOARD = { ar: "لوحة التحكم", fr: "Tableau de bord", en: "Das
 const PUBLISH = { ar: "انشر إعلان", fr: "Publier une annonce", en: "Post a listing" };
 const MY_LISTINGS = { ar: "إعلاناتي", fr: "Mes annonces", en: "My listings" };
 const MY_PURCHASES = { ar: "مشترياتي", fr: "Mes achats", en: "My purchases" };
-const MY_OFFERS = { ar: "عروض الأسعار", fr: "Mes offres", en: "My offers" };
-const MY_REQUESTS = { ar: "طلبات الكميات", fr: "Demandes de quantité", en: "Quantity requests" };
 const MY_FAVORITES = { ar: "مفضلتي", fr: "Mes favoris", en: "My favourites" };
 const ADMIN = { ar: "لوحة الإدارة", fr: "Administration", en: "Admin dashboard" };
 const SIGN_OUT = { ar: "تسجيل الخروج", fr: "Se déconnecter", en: "Sign out" };

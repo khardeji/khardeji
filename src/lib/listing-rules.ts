@@ -15,7 +15,9 @@ export interface PlanLimit {
   price: number;
 }
 
-export const PLAN_CONFIG: Record<string, PlanLimit> = {
+export type PlanId = "basique" | "pro" | "entreprise";
+
+export const PLAN_CONFIG: Record<PlanId, PlanLimit> = {
   basique: {
     maxListings: 5,
     maxPhotos: 12,
@@ -42,7 +44,7 @@ export const PLAN_CONFIG: Record<string, PlanLimit> = {
   },
 };
 
-export function getEffectivePlan(plan?: string | null, expiresAt?: string | null): "basique" | "pro" | "entreprise" {
+export function getEffectivePlan(plan?: string | null, expiresAt?: string | null): PlanId {
   if (!plan || plan === "basique") return "basique";
   if (expiresAt && new Date(expiresAt).getTime() < Date.now()) {
     return "basique";

@@ -47,6 +47,7 @@ import {
   respondToQuantityRequest,
 } from "@/lib/marketplace.functions";
 import { UNIT_LABEL } from "@/lib/quantity";
+import { refreshListingViews } from "@/lib/invalidate";
 import { repostMyListing } from "@/lib/listings.functions";
 import { resolveImage } from "@/data/catalog";
 
@@ -62,8 +63,8 @@ export function QuantityRequestsPanel() {
   const sendResponse = useServerFn(respondToQuantityRequest);
   const repostListing = useServerFn(repostMyListing);
 
-  const sellerQ = useQuery({ queryKey: ["me", "qty_requests", "seller"], queryFn: () => fetchSellerReqs(), refetchInterval: 3000, refetchOnWindowFocus: true });
-  const buyerQ = useQuery({ queryKey: ["me", "qty_requests", "buyer"], queryFn: () => fetchBuyerReqs(), refetchInterval: 3000, refetchOnWindowFocus: true });
+  const sellerQ = useQuery({ queryKey: ["me", "qty_requests", "seller"], queryFn: () => fetchSellerReqs(), refetchOnWindowFocus: true });
+  const buyerQ = useQuery({ queryKey: ["me", "qty_requests", "buyer"], queryFn: () => fetchBuyerReqs(), refetchOnWindowFocus: true });
 
   const [activeTab, setActiveTab] = useState<"seller" | "buyer">("seller");
   const [sellerStatusFilter, setSellerStatusFilter] = useState<"all" | "pending" | "accepted" | "rejected">("all");
@@ -117,6 +118,8 @@ export function QuantityRequestsPanel() {
           qc.invalidateQueries({ queryKey: ["catalog"] }),
           qc.invalidateQueries({ queryKey: ["me", "listings"] }),
           qc.invalidateQueries({ queryKey: ["me", "notifications"] }),
+          qc.invalidateQueries({ queryKey: ["me", "purchases"] }),
+          qc.invalidateQueries({ queryKey: ["me", "overview"] }),
         ]);
         const newStatus = action === "cancel_acceptance" ? "cancelled" : action;
         if (selectedReq?.id === requestId) {
@@ -435,12 +438,7 @@ export function QuantityRequestsPanel() {
                                               en: "Listing reposted. It counts as a new post on your account.",
                                             }),
                                           );
-                                          await Promise.all([
-                                            qc.invalidateQueries({ queryKey: ["me", "listings"] }),
-                                            qc.invalidateQueries({ queryKey: ["me", "offers"] }),
-                                            qc.invalidateQueries({ queryKey: ["me", "qty_requests"] }),
-                                            qc.invalidateQueries({ queryKey: ["me", "purchases"] }),
-                                          ]);
+                                          await refreshListingViews(qc);
                                         } else {
                                           toast.error(t({ ar: "تعذر إعادة النشر", fr: "Republication impossible", en: "Could not repost" }));
                                         }

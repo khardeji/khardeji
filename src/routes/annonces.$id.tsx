@@ -1,5 +1,6 @@
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { BadgeCheck, CalendarDays, Clock, Flame, Heart, MapPin, MessageSquare, Package, Phone, Rocket, Share2, Tag } from "lucide-react";
+import { BadgeCheck, CalendarDays, Clock, Flame, Heart, MapPin, Package, Phone, Rocket, Share2, Tag } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -9,8 +10,8 @@ import { ContactSellerDialog } from "@/components/site/ContactSellerDialog";
 import { ListingCard } from "@/components/site/ListingCard";
 import { ReportButton } from "@/components/site/ReportButton";
 import { AuctionPanel, FixedPricePanel, OfferPanel } from "@/components/site/PurchasePanels";
-import { BOOST_NAMES, getBoostTimeRemaining, governorateLabel, isBoostActive, SALE_TYPE_LABEL, SELLER_KIND_LABEL, subcategoryLabel } from "@/data/catalog";
-import { catalogQuery, useCatalog } from "@/lib/catalog-queries";
+import { BOOST_NAMES, getBoostTimeRemaining, governorateLabel, isBoostActive, SALE_TYPE_LABEL, SELLER_KIND_LABEL, LISTING_STATUS_LABEL, subcategoryLabel, type Listing } from "@/data/catalog";
+import { catalogQuery, listingQuery, useCatalog } from "@/lib/catalog-queries";
 import { useAuth } from "@/hooks/use-auth";
 import { useI18n } from "@/hooks/use-i18n";
 import { useRealtimeListing } from "@/hooks/use-realtime";
@@ -21,9 +22,11 @@ import { UNIT_LABEL } from "@/lib/quantity";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/annonces/$id")({
-  loader: async ({ context, params }) => {
-    const { listings } = await context.queryClient.ensureQueryData(catalogQuery);
-    const listing = listings.find((l) => l.id === params.id);
+  loader: async ({ context: { queryClient }, params }) => {
+    const q = listingQuery(params.id);
+    // A cached miss may be stale (e.g. the listing was approved since), so always re-check before a 404.
+    const loadListing = async () => queryClient.getQueryData(q.queryKey) ?? (await queryClient.fetchQuery({ ...q, staleTime: 0 }));
+    const [listing] = await Promise.all([loadListing(), queryClient.ensureQueryData(catalogQuery)]);
     if (!listing) throw notFound();
     return { listing };
   },
@@ -69,8 +72,15 @@ function NotFound() {
 }
 
 function ListingDetail() {
-  const { listing } = Route.useLoaderData();
+  const { id } = Route.useParams();
+  const { data: listing } = useSuspenseQuery(listingQuery(id));
+  if (!listing) return <NotFound />;
+  return <ListingView key={listing.id} listing={listing} />;
+}
+
+function ListingView({ listing }: { listing: Listing }) {
   const { user } = useAuth();
+  const sold = listing.status === "sold";
   const isOwner = !!user && !!listing.ownerId && user.id === listing.ownerId;
   const [active, setActive] = useState(0);
   const [panelMode, setPanelMode] = useState<"buy" | "offer">(() =>
@@ -209,7 +219,18 @@ function ListingDetail() {
               </div>
             )}
 
-            {listing.saleType !== "enchere" && (
+            {sold ? (
+              <div className="rounded-lg border border-border bg-muted/60 p-4 text-center">
+                <Badge variant="outline" className="mb-2">{t(LISTING_STATUS_LABEL.sold)}</Badge>
+                <p className="text-sm text-muted-foreground">
+                  {t({
+                    ar: "هذا الإعلان تباع وما عادش متوفّر للشراء ولا للعروض.",
+                    fr: "Cette annonce a été vendue et n'accepte plus de commandes ni d'offres.",
+                    en: "This listing has been sold and no longer accepts orders or offers.",
+                  })}
+                </p>
+              </div>
+            ) : listing.saleType !== "enchere" && (
               <div className="mb-4">
                 <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted/60 p-1 text-xs sm:text-sm font-medium">
                   <button
@@ -240,7 +261,7 @@ function ListingDetail() {
               </div>
             )}
 
-            {listing.saleType === "enchere" ? (
+            {sold ? null : listing.saleType === "enchere" ? (
               <AuctionPanel listing={listing} />
             ) : panelMode === "offer" ? (
               <OfferPanel listing={listing} />

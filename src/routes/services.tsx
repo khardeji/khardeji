@@ -7,7 +7,7 @@ import { BoostDialog } from "@/components/site/BoostDialog";
 import { BuyTokensDialog, SubscribePlanDialog } from "@/components/site/ServiceOrderDialogs";
 import { useI18n } from "@/hooks/use-i18n";
 import { pricingQuery } from "@/lib/catalog-queries";
-import { pageMeta, SHARE_IMAGE, type Msg } from "@/lib/i18n";
+import { pageMeta, SHARE_IMAGE } from "@/lib/i18n";
 
 export const Route = createFileRoute("/services")({
   loader: ({ context }) => context.queryClient.ensureQueryData(pricingQuery),
